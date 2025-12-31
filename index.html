@@ -1,20 +1,3 @@
-<!--
-Broadcast page (single-file): HTML + CSS + JavaScript
-Full-stack (Supabase) integration for broadcasts.
-Using environment variables for Supabase config.
-
-Adjustments made per request:
-1) Removed nav links
-2) Moved "About this broadcast" below the broadcast
-3) Removed admin UI — page displays only the broadcast with is_active = true
-4) Video is fullscreen (responsive: fills viewport height)
-5) Past broadcasts show all rows where is_active != true
-
-Instructions:
-- Replace VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY when building with Vite (or set equivalent env vars in your build).
-- Ensure `broadcasts` table exists with an `is_active` boolean column.
--->
-
 <!doctype html>
 <html lang="en">
 <head>
