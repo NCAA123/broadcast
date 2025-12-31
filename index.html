@@ -1,35 +1,4 @@
-<!--
-Broadcast page (single-file): HTML + CSS + JavaScript
-Full-stack (Supabase) integration for broadcasts.
 
-Before using:
-1) Replace SUPABASE_URL and SUPABASE_ANON_KEY with your Supabase project values
-2) Create the `broadcasts` table in your Supabase Postgres database with this SQL:
-
--- If using pgcrypto for gen_random_uuid()
-CREATE EXTENSION IF NOT EXISTS pgcrypto;
-
-CREATE TABLE public.broadcasts (
-  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  title text NOT NULL,
-  description text,
-  video_url text NOT NULL,
-  posted_at timestamptz DEFAULT now(),
-  created_by uuid,
-  is_active boolean DEFAULT false
-);
-
-3) (Optional) Add RLS policies or use Supabase Auth for admin-only writes.
-
-This page supports:
-- Fetching & displaying the active broadcast (embed YouTube automatically)
-- Archive of broadcasts (click to load)
-- Admin login (email/password) via Supabase Auth
-- Admin CRUD: create, edit, delete, set active
-- Share buttons (WhatsApp / Email / Facebook)
-
-Note: Video hosting is expected to be on your socials (YouTube/Facebook/Instagram) — paste the public video URL when creating a broadcast.
--->
 
 <!doctype html>
 <html lang="en">
