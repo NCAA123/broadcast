@@ -37,7 +37,8 @@ Instructions:
       font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial;
     }
     *{box-sizing:border-box}
-    body{margin:0;background:var(--bg);color:#111827;line-height:1.45}
+    body{margin:0;background:var(--bg);
+window.__supabase = supabase;color:#111827;line-height:1.45}
 
     header{background:linear-gradient(90deg,var(--primary), #063d6f);color:#fff;padding:12px 18px}
     .container{max-width:var(--max-width);margin:0 auto;padding:20px}
@@ -141,9 +142,17 @@ Instructions:
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
   <script>
     // ========== CONFIGURE VIA ENV VARIABLES ==========
-    const SUPABASE_URL = window.__ENV__?.SUPABASE_URL || 'YOUR_SUPABASE_URL';
-    const SUPABASE_ANON_KEY = window.__ENV__?.SUPABASE_ANON_KEY || 'YOUR_SUPABASE_ANON_KEY';
-    const supabase = supabaseClient.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    // ===== SUPABASE CONFIG (NO import.meta) =====
+// Because this is a plain HTML file (not a JS module), import.meta is NOT available.
+// Use ONE of the following approaches:
+// 1) Replace the strings directly before deployment (recommended for now)
+// 2) Inject via window.__ENV__ from your hosting platform
+
+const SUPABASE_URL = window.__ENV__?.SUPABASE_URL || 'YOUR_SUPABASE_URL';
+const SUPABASE_ANON_KEY = window.__ENV__?.SUPABASE_ANON_KEY || 'YOUR_SUPABASE_ANON_KEY';
+
+// Avoid double-initialisation if another script already created it
+const supabase = window.__supabase || supabaseClient.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
     // Elements
     const videoWrap = document.getElementById('videoWrap');
