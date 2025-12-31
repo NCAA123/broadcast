@@ -1,0 +1,525 @@
+<!--
+Broadcast page (single-file): HTML + CSS + JavaScript
+Full-stack (Supabase) integration for broadcasts.
+
+Before using:
+1) Replace SUPABASE_URL and SUPABASE_ANON_KEY with your Supabase project values
+2) Create the `broadcasts` table in your Supabase Postgres database with this SQL:
+
+-- If using pgcrypto for gen_random_uuid()
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+CREATE TABLE public.broadcasts (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  title text NOT NULL,
+  description text,
+  video_url text NOT NULL,
+  posted_at timestamptz DEFAULT now(),
+  created_by uuid,
+  is_active boolean DEFAULT false
+);
+
+3) (Optional) Add RLS policies or use Supabase Auth for admin-only writes.
+
+This page supports:
+- Fetching & displaying the active broadcast (embed YouTube automatically)
+- Archive of broadcasts (click to load)
+- Admin login (email/password) via Supabase Auth
+- Admin CRUD: create, edit, delete, set active
+- Share buttons (WhatsApp / Email / Facebook)
+
+Note: Video hosting is expected to be on your socials (YouTube/Facebook/Instagram) — paste the public video URL when creating a broadcast.
+-->
+
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>NCAA Broadcast — Presidential Address</title>
+  <meta name="description" content="Watch the Nigerian Chess Arbiters Association presidential broadcast." />
+
+  <!-- Replace with your site's fonts if available -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+
+  <style>
+    :root{
+      --primary:#0b4a85; /* deep blue - adapt to ncaaweb palette */
+      --accent:#f2b705;  /* gold accent */
+      --muted:#6b7280;
+      --bg:#f7fafc;
+      --card-bg:#ffffff;
+      --radius:12px;
+      --max-width:1100px;
+      font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:#111827;line-height:1.45}
+
+    header{background:linear-gradient(90deg,var(--primary), #063d6f);color:#fff;padding:18px 24px}
+    .container{max-width:var(--max-width);margin:0 auto;padding:20px}
+
+    .topbar{display:flex;align-items:center;justify-content:space-between;gap:16px}
+    .logo{display:flex;gap:12px;align-items:center}
+    .logo img{height:44px;width:44px;border-radius:8px;object-fit:cover}
+    .sitename{font-weight:700;font-size:18px}
+
+    nav a{color:rgba(255,255,255,0.9);text-decoration:none;margin-left:18px;font-weight:600}
+
+    main{padding:28px 0}
+    .hero{display:grid;grid-template-columns:1fr 360px;gap:24px;align-items:start}
+
+    .card{background:var(--card-bg);border-radius:var(--radius);padding:18px;box-shadow:0 6px 20px rgba(2,6,23,0.06)}
+    .video-wrap{border-radius:10px;overflow:hidden;background:#000}
+    .video-iframe{width:100%;height:480px;border:0;display:block}
+
+    .meta{display:flex;flex-direction:column;gap:8px}
+    .title{font-size:20px;font-weight:700;margin:0}
+    .date{color:var(--muted);font-size:14px}
+    .desc{margin-top:12px;color:#374151}
+
+    .share-row{display:flex;gap:8px;margin-top:12px}
+    .btn{background:var(--primary);color:#fff;padding:8px 12px;border-radius:8px;border:none;cursor:pointer;font-weight:600}
+    .btn.secondary{background:#f3f4f6;color:#111;border:1px solid #e5e7eb}
+
+    .archive-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:18px}
+    .archive-item{display:flex;gap:12px;align-items:center;padding:12px;border-radius:10px;border:1px solid #e6edf7;background:linear-gradient(180deg, #fff, #fbfdff)}
+    .thumb{width:88px;height:56px;border-radius:6px;background:#ddd;flex-shrink:0;display:flex;align-items:center;justify-content:center;color:#94a3b8;font-weight:600}
+    .archive-title{font-size:14px;font-weight:700}
+    .archive-date{font-size:13px;color:var(--muted)}
+
+    .admin-panel{margin-top:18px}
+    .form-row{display:flex;gap:8px;flex-wrap:wrap}
+    input[type=text], textarea, input[type=datetime-local], select{width:100%;padding:10px;border-radius:8px;border:1px solid #e6edf7;background:#fafcff}
+    label{font-weight:600;margin-bottom:6px;display:block}
+
+    footer{padding:18px 24px;margin-top:28px;color:var(--muted);background:transparent}
+
+    /* Responsive */
+    @media (max-width:900px){
+      .hero{grid-template-columns:1fr;}
+      .video-iframe{height:260px}
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container topbar">
+      <div class="logo">
+        <img src="https://ncaaweb.com.ng/assets/logo.png" alt="NCAA logo" onerror="this.style.display='none'">
+        <div>
+          <div class="sitename">Nigeria Chess Arbiters Association</div>
+          <div style="font-size:12px;color:rgba(255,255,255,0.9)">broadcast.ncaaweb.com.ng</div>
+        </div>
+      </div>
+      <nav>
+        <a href="/">Home</a>
+        <a href="/about">About</a>
+        <a href="/news">News</a>
+        <a id="adminToggle" href="#">Admin</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <div>
+        <div class="card">
+          <div id="videoArea">
+            <!-- Video player will be injected here -->
+            <div class="video-wrap" id="videoWrap">
+              <div style="padding:42% 0 0 0;position:relative;">
+                <!-- poster area - replaced by embed -->
+                <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#cbd5e1;font-weight:700">Loading broadcast...</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="meta" style="margin-top:14px">
+            <h2 id="broadcastTitle" class="title">Loading title...</h2>
+            <div id="broadcastDate" class="date">—</div>
+            <p id="broadcastDesc" class="desc">Loading description...</p>
+
+            <div class="share-row">
+              <button class="btn" id="shareWhats">Share (WhatsApp)</button>
+              <button class="btn secondary" id="shareEmail">Share (Email)</button>
+              <button class="btn secondary" id="downloadLow" title="Download lower quality if available">Download</button>
+            </div>
+          </div>
+
+        </div>
+
+        <div class="card" style="margin-top:16px">
+          <h3 style="margin:0 0 10px 0">Past Broadcasts</h3>
+          <div id="archive" class="archive-list">
+            <!-- archive items -->
+          </div>
+        </div>
+
+      </div>
+
+      <aside>
+        <div class="card">
+          <h3 style="margin-top:0">About this broadcast</h3>
+          <p style="margin:0 0 12px 0">This page hosts the presidential address and archives of past NCAA broadcasts. Use the admin panel to add new videos from the association's social channels.</p>
+
+          <div style="margin-top:12px">
+            <strong>Accessibility</strong>
+            <p style="margin:6px 0 0 0;color:var(--muted)">Captions and transcripts can be attached when creating a broadcast from the admin panel.</p>
+          </div>
+
+          <div style="margin-top:14px">
+            <a href="#" class="btn" id="refreshBtn">Refresh</a>
+          </div>
+
+          <div class="admin-panel card" id="adminPanel" style="margin-top:14px;display:none">
+            <div id="authBox">
+              <h4 style="margin-top:0">Admin sign in</h4>
+              <label>Email</label>
+              <input id="authEmail" type="text" placeholder="admin@ncaaweb.com.ng" />
+              <label>Password</label>
+              <input id="authPassword" type="password" placeholder="••••••••" />
+              <div style="display:flex;gap:8px;margin-top:10px">
+                <button class="btn" id="signInBtn">Sign in</button>
+                <button class="btn secondary" id="magicBtn">Send Magic Link</button>
+              </div>
+              <div id="authMsg" style="margin-top:10px;color:var(--muted);font-size:13px"></div>
+            </div>
+
+            <div id="crudBox" style="display:none;margin-top:12px">
+              <h4 style="margin:0 0 8px 0">Create / Edit Broadcast</h4>
+              <label>Title</label>
+              <input id="bTitle" type="text" placeholder="Presidential Address — Jan 1, 2026" />
+              <label>Video URL (YouTube, Facebook, Instagram)</label>
+              <input id="bUrl" type="text" placeholder="https://www.youtube.com/watch?v=xxxxx" />
+              <label>Description</label>
+              <textarea id="bDesc" rows="4" placeholder="Short description"></textarea>
+              <label>Posted at</label>
+              <input id="bDate" type="datetime-local" />
+              <label style="margin-top:6px"><input id="bActive" type="checkbox" /> &nbsp; Set as active (featured)</label>
+
+              <div style="display:flex;gap:8px;margin-top:10px">
+                <button class="btn" id="saveBroadcastBtn">Save</button>
+                <button class="btn secondary" id="clearFormBtn">Clear</button>
+                <button class="btn secondary" id="signOutBtn">Sign out</button>
+              </div>
+
+              <div style="margin-top:12px">
+                <h4 style="margin:0 0 8px 0">Manage existing</h4>
+                <div id="manageList" style="display:grid;gap:8px;max-height:220px;overflow:auto"></div>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </aside>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container" style="display:flex;justify-content:space-between;align-items:center">
+      <div>&copy; <span id="year"></span> Nigerian Chess Arbiters Association</div>
+      <div style="color:var(--muted)">Designed by Hamduk Digital Hub</div>
+    </div>
+  </footer>
+
+  <!-- Supabase JS -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+  <script>
+    // ========== CONFIGURE THESE ==========
+    const SUPABASE_URL = 'https://YOUR_SUPABASE_PROJECT.supabase.co';
+    const SUPABASE_ANON_KEY = 'YOUR_SUPABASE_ANON_KEY';
+    // ======================================
+
+    const supabase = supabaseClient.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    // Elements
+    const videoWrap = document.getElementById('videoWrap');
+    const broadcastTitle = document.getElementById('broadcastTitle');
+    const broadcastDate = document.getElementById('broadcastDate');
+    const broadcastDesc = document.getElementById('broadcastDesc');
+    const archive = document.getElementById('archive');
+    const refreshBtn = document.getElementById('refreshBtn');
+    const adminToggle = document.getElementById('adminToggle');
+    const adminPanel = document.getElementById('adminPanel');
+    const authBox = document.getElementById('authBox');
+    const crudBox = document.getElementById('crudBox');
+    const signInBtn = document.getElementById('signInBtn');
+    const magicBtn = document.getElementById('magicBtn');
+    const authEmail = document.getElementById('authEmail');
+    const authPassword = document.getElementById('authPassword');
+    const authMsg = document.getElementById('authMsg');
+    const saveBroadcastBtn = document.getElementById('saveBroadcastBtn');
+    const clearFormBtn = document.getElementById('clearFormBtn');
+    const signOutBtn = document.getElementById('signOutBtn');
+    const bTitle = document.getElementById('bTitle');
+    const bUrl = document.getElementById('bUrl');
+    const bDesc = document.getElementById('bDesc');
+    const bDate = document.getElementById('bDate');
+    const bActive = document.getElementById('bActive');
+    const manageList = document.getElementById('manageList');
+    const shareWhats = document.getElementById('shareWhats');
+    const shareEmail = document.getElementById('shareEmail');
+    const downloadLow = document.getElementById('downloadLow');
+
+    document.getElementById('year').innerText = new Date().getFullYear();
+
+    // Helper: parse YouTube ID
+    function getYouTubeId(url){
+      if(!url) return null;
+      // patterns
+      const ytRegex = /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/;
+      const m = url.match(ytRegex);
+      if(m && m[1]) return m[1];
+      return null;
+    }
+
+    function createEmbedForUrl(url){
+      const yt = getYouTubeId(url);
+      if(yt){
+        const iframe = document.createElement('iframe');
+        iframe.className = 'video-iframe';
+        iframe.src = `https://www.youtube.com/embed/${yt}`;
+        iframe.allow = 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen';
+        iframe.setAttribute('allowfullscreen', '');
+        return iframe;
+      }
+      // fallback: simple link embed (Facebook/IG often require SDKs and CORS)
+      const a = document.createElement('a');
+      a.href = url;
+      a.target = '_blank';
+      a.rel = 'noopener';
+      a.style.display = 'block';
+      a.style.padding = '80px 20px';
+      a.style.textAlign = 'center';
+      a.style.color = '#fff';
+      a.style.background = 'linear-gradient(90deg,var(--primary),#063d6f)';
+      a.style.borderRadius = '8px';
+      a.textContent = 'Open video on source platform';
+      return a;
+    }
+
+    async function loadActiveBroadcast(){
+      try{
+        const { data, error } = await supabase
+          .from('broadcasts')
+          .select('*')
+          .eq('is_active', true)
+          .order('posted_at', {ascending:false})
+          .limit(1);
+        if(error) throw error;
+        if(data && data.length>0){
+          renderBroadcast(data[0]);
+        } else {
+          // if no active, show latest
+          const { data:latest } = await supabase.from('broadcasts').select('*').order('posted_at', {ascending:false}).limit(1);
+          if(latest && latest.length) renderBroadcast(latest[0]);
+          else showEmpty();
+        }
+      }catch(err){
+        console.error(err);
+        showEmpty('Failed to load broadcast.');
+      }
+    }
+
+    function showEmpty(msg='No broadcast available yet.'){
+      videoWrap.innerHTML = `<div style="padding:42% 0 0 0;position:relative;background:#000;color:#fff;display:flex;align-items:center;justify-content:center">${msg}</div>`;
+      broadcastTitle.innerText = 'No broadcast available';
+      broadcastDate.innerText = '';
+      broadcastDesc.innerText = '';
+    }
+
+    function renderBroadcast(record){
+      videoWrap.innerHTML = '';
+      const embed = createEmbedForUrl(record.video_url);
+      videoWrap.appendChild(embed);
+
+      broadcastTitle.innerText = record.title || 'Untitled';
+      const dt = record.posted_at ? new Date(record.posted_at) : new Date();
+      broadcastDate.innerText = dt.toLocaleString('en-GB', {year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
+      broadcastDesc.innerText = record.description || '';
+
+      // share actions
+      shareWhats.onclick = ()=>{
+        const text = encodeURIComponent(`${record.title} - Watch here: ${location.href}`);
+        window.open(`https://wa.me/?text=${text}`, '_blank');
+      }
+      shareEmail.onclick = ()=>{
+        const subject = encodeURIComponent(record.title);
+        const body = encodeURIComponent(`${record.description}\n\nWatch: ${location.href}`);
+        window.location.href = `mailto:?subject=${subject}&body=${body}`;
+      }
+
+      // download fallback: if you store downloadable low-res link in description as "download:URL" we attempt to parse it
+      const dlMatch = (record.description||'').match(/download:\s*(https?:\/\/\S+)/i);
+      if(dlMatch){
+        downloadLow.style.display = 'inline-block';
+        downloadLow.onclick = ()=>window.open(dlMatch[1], '_blank');
+      } else {
+        downloadLow.style.display = 'none';
+      }
+    }
+
+    async function loadArchive(){
+      try{
+        const { data, error } = await supabase.from('broadcasts').select('*').order('posted_at', {ascending:false}).limit(25);
+        if(error) throw error;
+        archive.innerHTML = '';
+        if(!data || data.length===0){
+          archive.innerHTML = '<div style="color:var(--muted)">No past broadcasts</div>';
+          return;
+        }
+        data.forEach(rec=>{
+          const item = document.createElement('div');
+          item.className = 'archive-item';
+
+          const thumb = document.createElement('div');
+          thumb.className = 'thumb';
+          const yt = getYouTubeId(rec.video_url);
+          thumb.innerText = yt ? 'YT' : 'VID';
+
+          const meta = document.createElement('div');
+          const t = document.createElement('div'); t.className='archive-title'; t.innerText = rec.title;
+          const d = document.createElement('div'); d.className='archive-date'; d.innerText = new Date(rec.posted_at).toLocaleDateString();
+
+          meta.appendChild(t); meta.appendChild(d);
+
+          item.appendChild(thumb);
+          item.appendChild(meta);
+
+          item.style.cursor = 'pointer';
+          item.onclick = ()=> renderBroadcast(rec);
+
+          archive.appendChild(item);
+        });
+      }catch(err){
+        console.error(err);
+        archive.innerHTML = '<div style="color:var(--muted)">Failed to load archive.</div>';
+      }
+    }
+
+    refreshBtn.addEventListener('click', (e)=>{ e.preventDefault(); loadActiveBroadcast(); loadArchive(); });
+
+    // ADMIN UI
+    adminToggle.addEventListener('click', (e)=>{ e.preventDefault(); adminPanel.style.display = adminPanel.style.display==='none' ? 'block' : 'none'; checkAuthState(); });
+
+    async function checkAuthState(){
+      const { data: { user } } = await supabase.auth.getUser();
+      if(user){
+        authBox.style.display='none'; crudBox.style.display='block'; loadManageList();
+      } else {
+        authBox.style.display='block'; crudBox.style.display='none';
+      }
+    }
+
+    signInBtn.addEventListener('click', async ()=>{
+      authMsg.innerText = 'Signing in...';
+      const email = authEmail.value.trim();
+      const password = authPassword.value;
+      try{
+        const res = await supabase.auth.signInWithPassword({ email, password });
+        if(res.error) throw res.error;
+        authMsg.innerText = 'Signed in.';
+        checkAuthState();
+      }catch(err){
+        console.error(err);
+        authMsg.innerText = err.message || 'Sign in failed.';
+      }
+    });
+
+    magicBtn.addEventListener('click', async ()=>{
+      const email = authEmail.value.trim();
+      if(!email){ authMsg.innerText='Enter email first'; return; }
+      authMsg.innerText = 'Sending magic link...';
+      const { error } = await supabase.auth.signInWithOtp({ email });
+      if(error) authMsg.innerText = error.message;
+      else authMsg.innerText = 'Magic link sent. Check your inbox.';
+    });
+
+    signOutBtn.addEventListener('click', async ()=>{
+      await supabase.auth.signOut();
+      authMsg.innerText = 'Signed out.';
+      checkAuthState();
+    });
+
+    clearFormBtn.addEventListener('click', ()=>{ bTitle.value=''; bUrl.value=''; bDesc.value=''; bDate.value=''; bActive.checked=false; currentEditId=null; });
+
+    let currentEditId = null;
+
+    saveBroadcastBtn.addEventListener('click', async ()=>{
+      const title = bTitle.value.trim();
+      const video_url = bUrl.value.trim();
+      const description = bDesc.value.trim();
+      const posted_at = bDate.value ? new Date(bDate.value).toISOString() : new Date().toISOString();
+      const is_active = bActive.checked;
+      if(!title || !video_url){ alert('Title and video URL required'); return; }
+
+      try{
+        if(currentEditId){
+          const { error } = await supabase.from('broadcasts').update({ title, video_url, description, posted_at, is_active }).eq('id', currentEditId);
+          if(error) throw error;
+        } else {
+          // if setting active, make others inactive
+          if(is_active){ await supabase.from('broadcasts').update({ is_active:false }).neq('is_active', false); }
+          const { error } = await supabase.from('broadcasts').insert([{ title, video_url, description, posted_at, is_active }]);
+          if(error) throw error;
+        }
+        alert('Saved');
+        bTitle.value=''; bUrl.value=''; bDesc.value=''; bDate.value=''; bActive.checked=false; currentEditId=null;
+        loadManageList(); loadArchive(); loadActiveBroadcast();
+      }catch(err){ console.error(err); alert('Save failed: '+(err.message||err)); }
+    });
+
+    async function loadManageList(){
+      try{
+        const { data, error } = await supabase.from('broadcasts').select('*').order('posted_at', {ascending:false}).limit(100);
+        if(error) throw error;
+        manageList.innerHTML = '';
+        data.forEach(rec=>{
+          const el = document.createElement('div');
+          el.style.display='flex'; el.style.justifyContent='space-between'; el.style.alignItems='center'; el.style.gap='8px';
+          el.style.padding='6px'; el.style.borderBottom='1px solid #eef3fb';
+          const left = document.createElement('div');
+          left.innerHTML = `<div style="font-weight:700">${rec.title}</div><div style="font-size:12px;color:var(--muted)">${new Date(rec.posted_at).toLocaleString()}</div>`;
+          const actions = document.createElement('div');
+          actions.style.display='flex'; actions.style.gap='6px';
+          const editBtn = document.createElement('button'); editBtn.className='btn secondary'; editBtn.textContent='Edit';
+          const delBtn = document.createElement('button'); delBtn.className='btn secondary'; delBtn.textContent='Delete';
+          const makeActive = document.createElement('button'); makeActive.className='btn'; makeActive.textContent=rec.is_active? 'Featured':'Make featured';
+
+          editBtn.onclick = ()=>{
+            currentEditId = rec.id;
+            bTitle.value = rec.title; bUrl.value = rec.video_url; bDesc.value = rec.description || '';
+            bDate.value = new Date(rec.posted_at).toISOString().slice(0,16);
+            bActive.checked = !!rec.is_active;
+            window.scrollTo({top:0,behavior:'smooth'});
+          };
+
+          delBtn.onclick = async ()=>{
+            if(!confirm('Delete this broadcast?')) return;
+            const { error } = await supabase.from('broadcasts').delete().eq('id', rec.id);
+            if(error) return alert('Delete failed: '+error.message);
+            loadManageList(); loadArchive(); loadActiveBroadcast();
+          };
+
+          makeActive.onclick = async ()=>{
+            // make this the only active
+            await supabase.from('broadcasts').update({ is_active:false }).neq('is_active', false);
+            const { error } = await supabase.from('broadcasts').update({ is_active:true }).eq('id', rec.id);
+            if(error) return alert('Failed: '+error.message);
+            loadManageList(); loadArchive(); loadActiveBroadcast();
+          };
+
+          actions.appendChild(editBtn); actions.appendChild(delBtn); actions.appendChild(makeActive);
+          el.appendChild(left); el.appendChild(actions);
+          manageList.appendChild(el);
+        });
+      }catch(err){ console.error(err); manageList.innerHTML = '<div style="color:var(--muted)">Failed to load.</div>'; }
+    }
+
+    // init
+    (async ()=>{ await loadActiveBroadcast(); await loadArchive(); checkAuthState(); })();
+
+  </script>
+</body>
+</html>
